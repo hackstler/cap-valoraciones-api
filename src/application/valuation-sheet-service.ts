@@ -7,7 +7,11 @@ import {
 } from "../contracts.js";
 import { buildColumnConfig, columnLetterToIndex, indexToColumnLetter } from "../sheets/columns.js";
 import { buildAverageFormula } from "../sheets/formulas.js";
-import type { SheetsGateway, ValueRangeInput } from "./ports/sheets-gateway.js";
+import type {
+  SheetsGateway,
+  SpreadsheetMetadata,
+  ValueRangeInput,
+} from "./ports/sheets-gateway.js";
 
 const EMPTY_ROW_STOP_THRESHOLD = 5;
 const isComplete = (status: string): boolean => status === Status.OK || status === Status.SKIP;
@@ -20,10 +24,12 @@ const hasPositiveValue = (value: unknown): boolean => {
 };
 
 export class ValuationSheetService {
+  private readonly metadataCache = new Map<string, { value: SpreadsheetMetadata; expiresAt: number }>();
+
   constructor(private readonly gateway: SheetsGateway) {}
 
   async verify(sheetId: string, tabName: string): Promise<{ title: string; locale: string }> {
-    const metadata = await this.gateway.getMetadata(sheetId);
+    const metadata = await this.getMetadata(sheetId);
     if (!metadata.sheets.some((sheet) => sheet.title === tabName)) {
       throw new Error(`No se encontro la pestana "${tabName}" en el Google Sheet`);
     }
@@ -164,10 +170,18 @@ export class ValuationSheetService {
   }
 
   private async formatPriceColumns(sheetId: string, options: SheetOptions): Promise<void> {
-    const metadata = await this.gateway.getMetadata(sheetId);
+    const metadata = await this.getMetadata(sheetId);
     const sheet = metadata.sheets.find((item) => item.title === options.tabName);
     if (!sheet) throw new Error(`No se encontro la pestana "${options.tabName}"`);
     const start = columnLetterToIndex(options.colResultStart);
     await this.gateway.formatCurrencyColumns(sheetId, sheet.id, [start, start + 1, start + 2, start + 3]);
+  }
+
+  private async getMetadata(sheetId: string): Promise<SpreadsheetMetadata> {
+    const cached = this.metadataCache.get(sheetId);
+    if (cached && cached.expiresAt > Date.now()) return cached.value;
+    const value = await this.gateway.getMetadata(sheetId);
+    this.metadataCache.set(sheetId, { value, expiresAt: Date.now() + 10 * 60 * 1000 });
+    return value;
   }
 }

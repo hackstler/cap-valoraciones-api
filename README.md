@@ -43,3 +43,4 @@ Todas las rutas `/v1/*` requieren `Authorization: Bearer <token>`.
 El layout conserva las diez columnas historicas. Las dos columnas de screenshot no se modifican desde este backend.
 
 Consulta [API_CONTRACT.md](./docs/API_CONTRACT.md) para ejemplos completos.
+Consulta [DEPLOYMENT.md](./docs/DEPLOYMENT.md) para el despliegue MVP en Cloud Run.
