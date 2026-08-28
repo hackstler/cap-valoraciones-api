@@ -8,10 +8,12 @@
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
     "test": "node --import tsx --test test/**/*.test.ts",
-    "token:generate": "tsx scripts/generate-token.ts"
+    "token:generate": "tsx scripts/generate-token.ts",
+    "setup:local": "tsx scripts/setup-local.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.0",
+    "dotenv": "^17.4.2",
     "googleapis": "^148.0.0",
     "hono": "^4.7.0"
   },

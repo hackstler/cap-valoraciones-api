@@ -12,6 +12,8 @@ export interface AppConfig {
   googleClientId?: string;
   googleClientSecret?: string;
   googleRefreshToken?: string;
+  logLevel: "debug" | "info" | "warn" | "error";
+  logRequestBodies: boolean;
 }
 
 const required = (name: string, value: string | undefined): string => {
@@ -36,6 +38,10 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): AppConfig => {
       .map((value) => value.trim())
       .filter(Boolean),
     googleAuthMode,
+    logLevel: (["debug", "info", "warn", "error"].includes(env.LOG_LEVEL || "info")
+      ? env.LOG_LEVEL || "info"
+      : "info") as AppConfig["logLevel"],
+    logRequestBodies: env.LOG_REQUEST_BODIES === "true",
   };
 
   if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) {

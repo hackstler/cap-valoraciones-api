@@ -1,47 +1,73 @@
-# Despliegue MVP en Google Cloud Run
+# Despliegue en Railway
 
-Cloud Run encaja con este backend porque ejecuta el servidor Hono sin mantener maquinas y permite adjuntar una cuenta de servicio sin distribuir una clave JSON.
+Railway detecta este proyecto Node.js/TypeScript mediante Railpack. No necesita
+Dockerfile, volumen ni base de datos.
 
-## 1. Preparar Google
-
-1. Activar Google Sheets API en el proyecto.
-2. Crear o seleccionar una cuenta de servicio para Cloud Run.
-3. Compartir cada spreadsheet con el email de esa cuenta de servicio como editor.
-4. Mantener `GOOGLE_AUTH_MODE=application-default`.
-
-Si se necesita conservar exactamente la identidad OAuth actual, utilizar `oauth-refresh-token` y guardar `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `GOOGLE_REFRESH_TOKEN` como secretos del servicio.
-
-## 2. Crear token de cliente
+## 1. Preparar el repositorio
 
 ```bash
-npm run token:generate
+npm ci
+npm run build
+npm start
 ```
 
-- El token sin hash se configura en `extension/background/config.js`.
-- El hash se configura en `CAP_API_TOKEN_HASHES`.
-- Para revocarlo se elimina el hash y se publica una nueva revision del servicio.
+- `npm run build` compila TypeScript en `dist/`.
+- `npm start` ejecuta `node dist/server.js`.
+- `dotenv` carga `.env` durante el desarrollo local. En Railway, las variables
+  configuradas en el servicio ya existen en `process.env` y tienen prioridad.
+
+## 2. Crear el servicio
+
+1. Crear un proyecto en Railway.
+2. Elegir `Deploy from GitHub repo`.
+3. Seleccionar `hackstler/cap-valoraciones-api`.
+4. Mantener Railpack como builder, sin comandos personalizados.
+5. Generar un dominio HTTPS en `Settings > Networking`.
+6. Configurar `/health` como Healthcheck Path.
+
+Railway inyecta `PORT`; no debe configurarse manualmente.
 
 ## 3. Variables
 
 ```text
-CAP_API_TOKEN_HASHES=<sha256>
-ALLOWED_ORIGINS=chrome-extension://<extension-id>
-GOOGLE_AUTH_MODE=application-default
+CAP_API_TOKEN_HASHES=<sha256-del-token-de-la-extension>
+ALLOWED_ORIGINS=chrome-extension://<extension-id-estable>
+GOOGLE_AUTH_MODE=oauth-refresh-token
+GOOGLE_CLIENT_ID=<oauth-client-id>
+GOOGLE_CLIENT_SECRET=<oauth-client-secret>
+GOOGLE_REFRESH_TOKEN=<oauth-refresh-token>
+LOG_LEVEL=info
+LOG_REQUEST_BODIES=false
 ```
 
-No se deben incluir valores reales en el repositorio ni en la imagen Docker.
+No copiar `.env` a Railway ni incluir credenciales en Git. Introducir cada
+valor como variable protegida desde el panel del servicio.
 
-## 4. Construccion
+## 4. ID estable de la extension
 
-El `Dockerfile` realiza `npm ci`, compila TypeScript y ejecuta `dist/server.js` como usuario no privilegiado.
+El origen permitido depende del ID generado a partir de la propiedad `key` de
+`extension/manifest.json`. Esa clave publica debe permanecer idéntica entre
+versiones distribuidas manualmente.
 
-Una vez desplegado, configurar su URL HTTPS como `CAP_API_BASE_URL` en la extension y ejecutar:
+Si alguna vez cambia, desplegar primero ambos orígenes para no cortar clientes:
 
-```bash
-npm run build:extension-client
+```text
+ALLOWED_ORIGINS=chrome-extension://ID_ANTIGUO,chrome-extension://ID_NUEVO
 ```
 
-## 5. Comprobacion
+## 5. Configurar la extension
+
+Configurar en su archivo local ignorado:
+
+```js
+const CAP_API_BASE_URL = "https://<dominio>.up.railway.app";
+const CAP_API_TOKEN = "<token-sin-hash>";
+```
+
+El hash del token se guarda en Railway; el token sin hash se incluye en la
+extension cliente.
+
+## 6. Comprobacion
 
 ```text
 GET  /health

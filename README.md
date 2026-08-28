@@ -14,12 +14,29 @@ No gestiona usuarios, organizaciones, pagos, sesiones de Idealista/BBVA ni scrap
 
 ## Desarrollo local
 
+La aplicacion carga automaticamente las variables de `.env` mediante `dotenv`.
+
 ```bash
 npm install
 cp .env.example .env
 npm run token:generate
 npm run dev
 ```
+
+`npm run dev` ejecuta el servidor TypeScript en modo watch y utiliza el `.env`
+local. No es necesario exportar las variables ni pasar manualmente la ruta del
+archivo.
+
+## Produccion
+
+```bash
+npm run build
+npm start
+```
+
+`npm start` ejecuta exclusivamente el JavaScript compilado de `dist/`. En
+Railway, las variables se inyectan en `process.env`; no se despliega ni se
+necesita el archivo `.env`.
 
 Los tokens se revocan eliminando su hash de `CAP_API_TOKEN_HASHES` y reiniciando o redesplegando el servicio.
 
@@ -43,4 +60,4 @@ Todas las rutas `/v1/*` requieren `Authorization: Bearer <token>`.
 El layout conserva las diez columnas historicas. Las dos columnas de screenshot no se modifican desde este backend.
 
 Consulta [API_CONTRACT.md](./docs/API_CONTRACT.md) para ejemplos completos.
-Consulta [DEPLOYMENT.md](./docs/DEPLOYMENT.md) para el despliegue MVP en Cloud Run.
+Consulta [DEPLOYMENT.md](./docs/DEPLOYMENT.md) para el despliegue en Railway.
