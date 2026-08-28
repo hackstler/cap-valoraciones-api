@@ -1,7 +1,7 @@
 # Despliegue en Railway
 
-Railway detecta este proyecto Node.js/TypeScript mediante Railpack. No necesita
-Dockerfile, volumen ni base de datos.
+Railway construye este proyecto Node.js/TypeScript mediante el `Dockerfile`
+versionado. No necesita volumen ni base de datos.
 
 ## 1. Preparar el repositorio
 
@@ -21,7 +21,7 @@ npm start
 1. Crear un proyecto en Railway.
 2. Elegir `Deploy from GitHub repo`.
 3. Seleccionar `hackstler/cap-valoraciones-api`.
-4. Mantener Railpack como builder, sin comandos personalizados.
+4. Mantener el builder `Dockerfile`, sin comandos personalizados.
 5. Generar un dominio HTTPS en `Settings > Networking`.
 6. Configurar `/health` como Healthcheck Path.
 
