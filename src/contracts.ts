@@ -77,7 +77,7 @@ export const parseSheetOptions = (value: unknown): SheetOptions => {
     throw new Error("startFromRow must be an integer greater than or equal to 2");
   }
 
-  return {
+  const options: SheetOptions = {
     tabName: requireString(value, "tabName"),
     colRefCatastral: parseColumn(value, "colRefCatastral"),
     colResultStart: parseColumn(value, "colResultStart"),
@@ -85,8 +85,9 @@ export const parseSheetOptions = (value: unknown): SheetOptions => {
       idealista: value.providersEnabled.idealista === true,
       bbva: value.providersEnabled.bbva === true,
     },
-    startFromRow,
   };
+  if (startFromRow !== undefined) options.startFromRow = startFromRow;
+  return options;
 };
 
 export const parsePrepareSheetRequest = (value: unknown): PrepareSheetRequest => {

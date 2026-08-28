@@ -1,5 +1,34 @@
 # Contrato Extension - API
 
+Todas las operaciones salvo `/health` y el callback OAuth requieren una licencia en
+`Authorization: Bearer <license>`.
+
+## Verificar licencia y Google
+
+`POST /v1/auth/verify`
+
+```json
+{
+  "ok": true,
+  "user": { "email": "cliente@example.com" },
+  "google": { "connected": false }
+}
+```
+
+## Conectar Google
+
+1. `POST /v1/google/oauth/start` devuelve `authorizationUrl`.
+2. La extension abre esa URL con `chrome.identity.launchWebAuthFlow`.
+3. Google vuelve a `GET /v1/google/oauth/callback`.
+4. El backend almacena la conexion y redirige al callback Chromium de la extension.
+5. `POST /v1/google/oauth/status` confirma `{ "google": { "connected": true } }`.
+
+Si una operacion de Sheets no tiene conexion valida responde HTTP 428:
+
+```json
+{ "error": { "code": "GOOGLE_AUTH_REQUIRED", "message": "Google authorization is required" } }
+```
+
 ## Opciones comunes
 
 ```json

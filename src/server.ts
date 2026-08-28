@@ -2,22 +2,55 @@ import "dotenv/config";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
-import { createGoogleAuth } from "./google-auth.js";
-import { ValuationSheetService } from "./application/valuation-sheet-service.js";
-import { GoogleSheetsGateway } from "./infrastructure/google/google-sheets-gateway.js";
 import { JsonLogger } from "./observability/logger.js";
+import { createDatabasePool } from "./infrastructure/database/postgres.js";
+import {
+  PostgresGoogleConnectionRepository,
+  PostgresLicenseRepository,
+  PostgresOAuthStateRepository,
+} from "./infrastructure/database/postgres-identity-repositories.js";
+import { LicenseAuthenticator } from "./application/license-authenticator.js";
+import { AesGcmTokenCipher } from "./infrastructure/security/aes-token-cipher.js";
+import { GoogleWebOAuthGateway } from "./infrastructure/google/google-oauth-gateway.js";
+import { GoogleOAuthService } from "./application/google-oauth-service.js";
+import { GoogleSheetsGatewayFactory } from "./infrastructure/google/google-sheets-gateway-factory.js";
+import { UserSheetsExecutor } from "./application/user-sheets-executor.js";
 
 const config = loadConfig();
 const logger = new JsonLogger(config.logLevel);
-const gateway = new GoogleSheetsGateway(createGoogleAuth(config));
-const sheetService = new ValuationSheetService(gateway);
-const app = createApp(config, sheetService, logger);
+const db = createDatabasePool(config.databaseUrl);
+const licenses = new PostgresLicenseRepository(db);
+const connections = new PostgresGoogleConnectionRepository(db);
+const states = new PostgresOAuthStateRepository(db);
+const cipher = new AesGcmTokenCipher(config.tokenEncryptionKey);
+const oauthGateway = new GoogleWebOAuthGateway(
+  config.googleClientId,
+  config.googleClientSecret,
+  config.googleOAuthRedirectUri,
+);
+const oauth = new GoogleOAuthService(oauthGateway, states, connections, cipher);
+const sheets = new UserSheetsExecutor(
+  connections,
+  cipher,
+  new GoogleSheetsGatewayFactory(config.googleClientId, config.googleClientSecret),
+);
+const app = createApp(config, {
+  authenticator: new LicenseAuthenticator(licenses),
+  oauth,
+  sheets,
+}, logger);
 
 serve({ fetch: app.fetch, port: config.port }, () => {
   logger.info("server.started", {
     port: config.port,
-    googleAuthMode: config.googleAuthMode,
     allowedOrigins: config.allowedOrigins,
     requestBodyLogging: config.logRequestBodies,
   });
 });
+
+const shutdown = async (): Promise<void> => {
+  await db.end();
+  process.exit(0);
+};
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);

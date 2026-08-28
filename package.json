@@ -7,18 +7,20 @@
     "build": "tsc",
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
-    "test": "node --import tsx --test test/**/*.test.ts",
-    "token:generate": "tsx scripts/generate-token.ts",
-    "setup:local": "tsx scripts/setup-local.ts"
+    "db:migrate": "node dist/cli/migrate.js",
+    "user:create": "tsx src/cli/create-user.ts",
+    "test": "node --import tsx --test test/**/*.test.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.0",
     "dotenv": "^17.4.2",
     "googleapis": "^148.0.0",
-    "hono": "^4.7.0"
+    "hono": "^4.7.0",
+    "pg": "^8.16.3"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/pg": "^8.15.5",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0"
   }

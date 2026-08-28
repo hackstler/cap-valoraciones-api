@@ -100,7 +100,7 @@ export class ValuationSheetService {
     let consecutiveEmptyRows = 0;
 
     for (let index = 0; index < values.length; index++) {
-      const rawRow = values[index];
+      const rawRow: unknown[] = values[index] ?? [];
       const rowIndex = index + 2;
       if (options.startFromRow && rowIndex < options.startFromRow) continue;
       const refCatastral = String(rawRow[c.refCatastralIndex] || "").trim();

@@ -1,78 +1,50 @@
 # Despliegue en Railway
 
-Railway construye este proyecto Node.js/TypeScript mediante el `Dockerfile`
-versionado. No necesita volumen ni base de datos.
+## Servicios
 
-## 1. Preparar el repositorio
+El proyecto necesita dos servicios en el mismo entorno Railway:
 
-```bash
-npm ci
-npm run build
-npm start
-```
+1. `cap-valoraciones-api`, construido con el `Dockerfile`.
+2. PostgreSQL, cuya `DATABASE_URL` se referencia desde el servicio API.
 
-- `npm run build` compila TypeScript en `dist/`.
-- `npm start` ejecuta `node dist/server.js`.
-- `dotenv` carga `.env` durante el desarrollo local. En Railway, las variables
-  configuradas en el servicio ya existen en `process.env` y tienen prioridad.
+`railway.json` ejecuta las migraciones antes de publicar cada despliegue. La migracion es
+idempotente y no elimina datos.
 
-## 2. Crear el servicio
-
-1. Crear un proyecto en Railway.
-2. Elegir `Deploy from GitHub repo`.
-3. Seleccionar `hackstler/cap-valoraciones-api`.
-4. Mantener el builder `Dockerfile`, sin comandos personalizados.
-5. Generar un dominio HTTPS en `Settings > Networking`.
-6. Configurar `/health` como Healthcheck Path.
-
-Railway inyecta `PORT`; no debe configurarse manualmente.
-
-## 3. Variables
+## Variables
 
 ```text
-CAP_API_TOKEN_HASHES=<sha256-del-token-de-la-extension>
-ALLOWED_ORIGINS=chrome-extension://<extension-id-estable>
-GOOGLE_AUTH_MODE=oauth-refresh-token
+DATABASE_URL=${{Postgres.DATABASE_URL}}
+ALLOWED_ORIGINS=chrome-extension://ibeplblijlojhncchkffcpkkafmnlbpp
 GOOGLE_CLIENT_ID=<oauth-client-id>
 GOOGLE_CLIENT_SECRET=<oauth-client-secret>
-GOOGLE_REFRESH_TOKEN=<oauth-refresh-token>
+GOOGLE_OAUTH_REDIRECT_URI=https://cap-valoraciones-api-production.up.railway.app/v1/google/oauth/callback
+GOOGLE_OAUTH_SUCCESS_REDIRECT=https://ibeplblijlojhncchkffcpkkafmnlbpp.chromiumapp.org/google-connected
+TOKEN_ENCRYPTION_KEY=<base64-de-32-bytes>
 LOG_LEVEL=info
 LOG_REQUEST_BODIES=false
 ```
 
-No copiar `.env` a Railway ni incluir credenciales en Git. Introducir cada
-valor como variable protegida desde el panel del servicio.
+Generar la clave de cifrado:
 
-## 4. ID estable de la extension
-
-El origen permitido depende del ID generado a partir de la propiedad `key` de
-`extension/manifest.json`. Esa clave publica debe permanecer idéntica entre
-versiones distribuidas manualmente.
-
-Si alguna vez cambia, desplegar primero ambos orígenes para no cortar clientes:
-
-```text
-ALLOWED_ORIGINS=chrome-extension://ID_ANTIGUO,chrome-extension://ID_NUEVO
+```bash
+openssl rand -base64 32
 ```
 
-## 5. Configurar la extension
+No se utiliza un `GOOGLE_REFRESH_TOKEN` global. Cada cliente completa OAuth y su token se almacena
+cifrado en `google_connections`.
 
-Configurar en su archivo local ignorado:
+## ID estable de la extension
 
-```js
-const CAP_API_BASE_URL = "https://<dominio>.up.railway.app";
-const CAP_API_TOKEN = "<token-sin-hash>";
+El origen y callback dependen del ID derivado de `extension/manifest.json.key`. No eliminar ni
+reemplazar esa clave entre ZIPs. Si alguna vez cambia, desplegar primero los dos orígenes y registrar
+el nuevo callback antes de distribuir la version.
+
+## Alta inicial
+
+Con las variables Railway disponibles localmente o mediante `railway run`:
+
+```bash
+npm run user:create -- --email cliente@example.com
 ```
 
-El hash del token se guarda en Railway; el token sin hash se incluye en la
-extension cliente.
-
-## 6. Comprobacion
-
-```text
-GET  /health
-POST /v1/auth/verify
-POST /v1/sheets/verify
-```
-
-`/health` es publico. Todas las rutas `/v1/*` exigen el bearer token.
+La licencia en claro se entrega al cliente una sola vez.

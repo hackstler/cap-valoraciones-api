@@ -1,7 +1,9 @@
 import type { ColumnConfig } from "./columns.js";
 
-const LANGUAGES: Record<string, { IF: string; AND: string; ISNUMBER: string; AVERAGE: string; sep: string }> = {
-  en: { IF: "IF", AND: "AND", ISNUMBER: "ISNUMBER", AVERAGE: "AVERAGE", sep: "," },
+interface FormulaLanguage { IF: string; AND: string; ISNUMBER: string; AVERAGE: string; sep: string }
+const ENGLISH: FormulaLanguage = { IF: "IF", AND: "AND", ISNUMBER: "ISNUMBER", AVERAGE: "AVERAGE", sep: "," };
+const LANGUAGES: Readonly<Record<string, FormulaLanguage>> = {
+  en: ENGLISH,
   es: { IF: "SI", AND: "Y", ISNUMBER: "ESNUMERO", AVERAGE: "PROMEDIO", sep: ";" },
   fr: { IF: "SI", AND: "ET", ISNUMBER: "ESTNUM", AVERAGE: "MOYENNE", sep: ";" },
   de: { IF: "WENN", AND: "UND", ISNUMBER: "ISTZAHL", AVERAGE: "MITTELWERT", sep: ";" },
@@ -10,8 +12,8 @@ const LANGUAGES: Record<string, { IF: string; AND: string; ISNUMBER: string; AVE
 };
 
 export const buildAverageFormula = (columns: ColumnConfig, row: number, locale: string): string => {
-  const lang = locale.split("_")[0].toLowerCase();
-  const f = LANGUAGES[lang] || LANGUAGES.en;
+  const lang = (locale.split("_")[0] ?? "en").toLowerCase();
+  const f: FormulaLanguage = LANGUAGES[lang] ?? ENGLISH;
   const s = f.sep;
   const min = `${columns.precioMinIdealistaLetter}${row}`;
   const max = `${columns.precioMaxIdealistaLetter}${row}`;
