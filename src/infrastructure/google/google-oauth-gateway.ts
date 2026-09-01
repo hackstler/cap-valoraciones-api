@@ -19,7 +19,10 @@ export class GoogleWebOAuthGateway implements GoogleOAuthGateway {
     return client.generateAuthUrl({
       access_type: "offline",
       prompt: "consent",
-      include_granted_scopes: true,
+      // This OAuth client has historically been used by other integrations.
+      // Never merge their previously granted Gmail/Calendar/Drive scopes into
+      // a Cap Valoraciones credential: this service only needs the scopes below.
+      include_granted_scopes: false,
       scope: SCOPES,
       state,
     });
