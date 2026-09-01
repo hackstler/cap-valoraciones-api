@@ -26,3 +26,22 @@ export interface OAuthState {
   userId: string;
   expiresAt: Date;
 }
+
+export interface AdminLicense {
+  id: string;
+  tokenHash: string;
+  status: AccountStatus;
+  expiresAt: Date | null;
+  lastUsedAt: Date | null;
+  createdAt: Date;
+}
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  status: AccountStatus;
+  createdAt: Date;
+  updatedAt: Date;
+  googleConnection: { googleEmail: string; updatedAt: Date } | null;
+  licenses: AdminLicense[];
+}

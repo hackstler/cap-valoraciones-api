@@ -1,6 +1,8 @@
 node_modules/
 dist/
 .env
+.env.admin
+docs/ADMIN_API.local.md
 *.log
 *.pem
 service-account*.json

@@ -20,6 +20,7 @@ GOOGLE_CLIENT_SECRET=<oauth-client-secret>
 GOOGLE_OAUTH_REDIRECT_URI=https://cap-valoraciones-api-production.up.railway.app/v1/google/oauth/callback
 GOOGLE_OAUTH_SUCCESS_REDIRECT=https://ibeplblijlojhncchkffcpkkafmnlbpp.chromiumapp.org/google-connected
 TOKEN_ENCRYPTION_KEY=<base64-de-32-bytes>
+ADMIN_API_KEY_HASH=<sha256-hex-de-la-clave-administrativa>
 LOG_LEVEL=info
 LOG_REQUEST_BODIES=false
 ```
@@ -32,6 +33,9 @@ openssl rand -base64 32
 
 No se utiliza un `GOOGLE_REFRESH_TOKEN` global. Cada cliente completa OAuth y su token se almacena
 cifrado en `google_connections`.
+
+Railway conserva unicamente el SHA-256 de la clave administrativa. La clave en claro se guarda
+fuera del repositorio y se envia mediante `X-Admin-Key` solo al administrar usuarios/licencias.
 
 ## ID estable de la extension
 

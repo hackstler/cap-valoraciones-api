@@ -1,9 +1,11 @@
 import type {
+  AdminIdentityRepository,
   GoogleConnectionRepository,
+  LicenseExpiryChange,
   LicenseRepository,
   OAuthStateRepository,
 } from "../../application/ports/identity-repositories.js";
-import type { GoogleConnection, LicenseAccount, OAuthState } from "../../domain/identity.js";
+import type { AccountStatus, AdminLicense, AdminUser, GoogleConnection, LicenseAccount, OAuthState } from "../../domain/identity.js";
 import type { DatabasePool } from "./postgres.js";
 
 export class PostgresLicenseRepository implements LicenseRepository {
@@ -92,5 +94,128 @@ export class PostgresOAuthStateRepository implements OAuthStateRepository {
 
   async deleteExpired(): Promise<void> {
     await this.db.query("DELETE FROM oauth_states WHERE expires_at < NOW() OR used_at IS NOT NULL");
+  }
+}
+
+export class PostgresAdminIdentityRepository implements AdminIdentityRepository {
+  constructor(private readonly db: DatabasePool) {}
+
+  async createUserWithLicense(email: string, tokenHash: string, expiresAt: Date | null): Promise<AdminUser> {
+    const client = await this.db.connect();
+    try {
+      await client.query("BEGIN");
+      const created = await client.query<{ id: string }>(
+        "INSERT INTO users (email) VALUES ($1) RETURNING id",
+        [email],
+      );
+      const user = created.rows[0];
+      if (!user) throw new Error("User creation did not return an id");
+      await client.query(
+        "INSERT INTO licenses (user_id, token_hash, expires_at) VALUES ($1, $2, $3)",
+        [user.id, tokenHash, expiresAt],
+      );
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+    const user = await this.findUserByEmail(email);
+    if (!user) throw new Error("Created user could not be loaded");
+    return user;
+  }
+
+  async findUserByEmail(email: string): Promise<AdminUser | null> {
+    const users = await this.db.query<{
+      id: string; email: string; status: AccountStatus; created_at: Date; updated_at: Date;
+      google_email: string | null; google_updated_at: Date | null;
+    }>(`
+      SELECT u.id, u.email, u.status, u.created_at, u.updated_at,
+             gc.google_email, gc.updated_at AS google_updated_at
+      FROM users u
+      LEFT JOIN google_connections gc ON gc.user_id = u.id
+      WHERE LOWER(u.email) = LOWER($1)
+      LIMIT 1
+    `, [email]);
+    const row = users.rows[0];
+    if (!row) return null;
+
+    const licenses = await this.db.query<{
+      id: string; token_hash: string; status: AccountStatus; expires_at: Date | null;
+      last_used_at: Date | null; created_at: Date;
+    }>(`
+      SELECT id, token_hash, status, expires_at, last_used_at, created_at
+      FROM licenses
+      WHERE user_id = $1
+      ORDER BY created_at DESC
+    `, [row.id]);
+
+    return {
+      id: row.id,
+      email: row.email,
+      status: row.status,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      googleConnection: row.google_email && row.google_updated_at
+        ? { googleEmail: row.google_email, updatedAt: row.google_updated_at }
+        : null,
+      licenses: licenses.rows.map((license): AdminLicense => ({
+        id: license.id,
+        tokenHash: license.token_hash,
+        status: license.status,
+        expiresAt: license.expires_at,
+        lastUsedAt: license.last_used_at,
+        createdAt: license.created_at,
+      })),
+    };
+  }
+
+  async createLicense(userId: string, tokenHash: string, expiresAt: Date | null): Promise<void> {
+    await this.db.query(
+      "INSERT INTO licenses (user_id, token_hash, expires_at) VALUES ($1, $2, $3)",
+      [userId, tokenHash, expiresAt],
+    );
+  }
+
+  async updateUserStatus(email: string, status: AccountStatus): Promise<AdminUser | null> {
+    const updated = await this.db.query<{ email: string }>(`
+      UPDATE users SET status = $2, updated_at = NOW()
+      WHERE LOWER(email) = LOWER($1)
+      RETURNING email
+    `, [email, status]);
+    const row = updated.rows[0];
+    return row ? this.findUserByEmail(row.email) : null;
+  }
+
+  async updateLicenseStatus(
+    email: string,
+    tokenHash: string,
+    status: AccountStatus,
+    expiry: LicenseExpiryChange,
+  ): Promise<AdminUser | null> {
+    const expiresAt = expiry.kind === "set" ? expiry.value : null;
+    const updated = await this.db.query<{ email: string }>(`
+      UPDATE licenses l
+      SET status = $3,
+          expires_at = CASE WHEN $4::boolean THEN $5::timestamptz ELSE l.expires_at END,
+          updated_at = NOW()
+      FROM users u
+      WHERE l.user_id = u.id
+        AND LOWER(u.email) = LOWER($1)
+        AND l.token_hash = $2
+      RETURNING u.email
+    `, [email, tokenHash, status, expiry.kind === "set", expiresAt]);
+    const row = updated.rows[0];
+    return row ? this.findUserByEmail(row.email) : null;
+  }
+
+  async deleteGoogleConnectionByEmail(email: string): Promise<boolean> {
+    const result = await this.db.query(`
+      DELETE FROM google_connections gc
+      USING users u
+      WHERE gc.user_id = u.id AND LOWER(u.email) = LOWER($1)
+    `, [email]);
+    return (result.rowCount || 0) > 0;
   }
 }

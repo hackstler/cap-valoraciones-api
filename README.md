@@ -32,6 +32,10 @@ npm run user:create -- --email cliente@example.com
 
 El token se muestra una unica vez. La base de datos conserva solamente su hash SHA-256.
 
+La operacion cotidiana se realiza mediante la API administrativa protegida por `X-Admin-Key`.
+La guia local de comandos se guarda en `docs/ADMIN_API.local.md`, que esta excluida de Git para
+evitar publicar la clave administrativa.
+
 ## OAuth Google
 
 El `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` identifican a la aplicacion. Cada usuario autoriza

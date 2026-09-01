@@ -1,4 +1,4 @@
-import type { GoogleConnection, LicenseAccount, OAuthState } from "../../domain/identity.js";
+import type { AccountStatus, AdminUser, GoogleConnection, LicenseAccount, OAuthState } from "../../domain/identity.js";
 
 export interface LicenseRepository {
   findByTokenHash(tokenHash: string): Promise<LicenseAccount | null>;
@@ -15,4 +15,22 @@ export interface OAuthStateRepository {
   create(stateHash: string, state: OAuthState): Promise<void>;
   consume(stateHash: string): Promise<OAuthState | null>;
   deleteExpired(): Promise<void>;
+}
+
+export type LicenseExpiryChange =
+  | { kind: "preserve" }
+  | { kind: "set"; value: Date | null };
+
+export interface AdminIdentityRepository {
+  createUserWithLicense(email: string, tokenHash: string, expiresAt: Date | null): Promise<AdminUser>;
+  findUserByEmail(email: string): Promise<AdminUser | null>;
+  createLicense(userId: string, tokenHash: string, expiresAt: Date | null): Promise<void>;
+  updateUserStatus(email: string, status: AccountStatus): Promise<AdminUser | null>;
+  updateLicenseStatus(
+    email: string,
+    tokenHash: string,
+    status: AccountStatus,
+    expiry: LicenseExpiryChange,
+  ): Promise<AdminUser | null>;
+  deleteGoogleConnectionByEmail(email: string): Promise<boolean>;
 }

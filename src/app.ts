@@ -4,12 +4,17 @@ import { parsePrepareSheetRequest, parseSheetOptions, parseWriteResultRequest } 
 import { LicenseAuthError, type LicenseAuthenticator } from "./application/license-authenticator.js";
 import { GoogleAuthorizationRequiredError, type UserSheetsExecutor } from "./application/user-sheets-executor.js";
 import type { GoogleOAuthService } from "./application/google-oauth-service.js";
+import { AdminAuthenticationError, type AdminKeyAuthenticator } from "./application/admin-key-authenticator.js";
+import { AdminServiceError, type AdminUserService } from "./application/admin-user-service.js";
+import { parseCreateIdentityRequest, parseEmail, parseLicenseStatusRequest, parseUserStatusRequest } from "./admin-contracts.js";
 import type { AuthenticatedUser } from "./domain/identity.js";
 import type { Logger } from "./observability/logger.js";
 
 const MAX_BODY_BYTES = 128 * 1024;
 type AppEnvironment = { Variables: { requestId: string; principal: AuthenticatedUser } };
 export interface AppDependencies {
+  adminAuthenticator: AdminKeyAuthenticator;
+  adminUsers: AdminUserService;
   authenticator: LicenseAuthenticator;
   oauth: GoogleOAuthService;
   sheets: UserSheetsExecutor;
@@ -24,6 +29,17 @@ const googleRequired = (context: AppContext, error: unknown): GoogleRequiredResp
   return context.json({ error: { code: "GOOGLE_AUTH_REQUIRED", message: error.message } }, 428);
 };
 
+const readJsonBody = async (context: AppContext, config: AppConfig, logger: Logger): Promise<unknown> => {
+  const body = await context.req.json<unknown>();
+  if (config.logRequestBodies) {
+    logger.debug("http.request.body", { requestId: context.get("requestId"), path: context.req.path, body });
+  }
+  return body;
+};
+
+const adminErrorStatus = (error: AdminServiceError): 404 | 409 =>
+  error.code === "USER_ALREADY_EXISTS" ? 409 : 404;
+
 export const createApp = (config: AppConfig, dependencies: AppDependencies, logger: Logger): Hono<AppEnvironment> => {
   const app = new Hono<AppEnvironment>();
 
@@ -31,6 +47,7 @@ export const createApp = (config: AppConfig, dependencies: AppDependencies, logg
     const requestId = crypto.randomUUID();
     const startedAt = Date.now();
     context.set("requestId", requestId);
+    context.header("X-Request-Id", requestId);
     logger.info("http.request.started", {
       requestId, method: context.req.method, path: context.req.path,
       origin: context.req.header("Origin") || null,
@@ -41,8 +58,8 @@ export const createApp = (config: AppConfig, dependencies: AppDependencies, logg
       context.header("Access-Control-Allow-Origin", origin);
       context.header("Vary", "Origin");
     }
-    context.header("Access-Control-Allow-Headers", "Authorization, Content-Type");
-    context.header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+    context.header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Admin-Key");
+    context.header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
     if (context.req.method === "OPTIONS") return context.body(null, 204);
     try {
       await next();
@@ -67,9 +84,34 @@ export const createApp = (config: AppConfig, dependencies: AppDependencies, logg
     }
   });
 
-  app.use("/v1/*", async (context, next) => {
+  app.use("/v1/admin/*", async (context, next) => {
     try {
-      context.set("principal", await dependencies.authenticator.authenticate(context.req.header("Authorization")));
+      dependencies.adminAuthenticator.authenticate(context.req.header("X-Admin-Key"));
+    } catch (error) {
+      const message = error instanceof AdminAuthenticationError ? error.message : "Invalid administration key";
+      logger.warn("admin.auth.rejected", { requestId: context.get("requestId"), path: context.req.path });
+      return context.json({ error: { code: "ADMIN_UNAUTHORIZED", message } }, 401);
+    }
+    const length = Number(context.req.header("Content-Length") || 0);
+    if (length > MAX_BODY_BYTES) return context.json({ error: { code: "PAYLOAD_TOO_LARGE", message: "Request body is too large" } }, 413);
+    await next();
+    return undefined;
+  });
+
+  app.use("/v1/*", async (context, next) => {
+    if (context.req.path.startsWith("/v1/admin/")) {
+      await next();
+      return undefined;
+    }
+    try {
+      const principal = await dependencies.authenticator.authenticate(context.req.header("Authorization"));
+      context.set("principal", principal);
+      logger.info("auth.accepted", {
+        requestId: context.get("requestId"),
+        path: context.req.path,
+        userId: principal.userId,
+        licenseId: principal.licenseId,
+      });
     } catch (error) {
       const authError = error instanceof LicenseAuthError ? error : new LicenseAuthError("INVALID_LICENSE", "Invalid license");
       const status = authError.code === "INVALID_LICENSE" ? 401 : 403;
@@ -80,6 +122,94 @@ export const createApp = (config: AppConfig, dependencies: AppDependencies, logg
     if (length > MAX_BODY_BYTES) return context.json({ error: { code: "PAYLOAD_TOO_LARGE", message: "Request body is too large" } }, 413);
     await next();
     return undefined;
+  });
+
+  app.post("/v1/admin/users", async (context) => {
+    try {
+      const request = parseCreateIdentityRequest(await readJsonBody(context, config, logger));
+      const created = await dependencies.adminUsers.createUser(request.email, request.expiresAt);
+      logger.info("admin.user.created", { requestId: context.get("requestId"), targetUserId: created.user.id, targetEmail: created.user.email });
+      return context.json({ ok: true, ...created }, 201);
+    } catch (error) {
+      logger.error("admin.user.create.failed", { requestId: context.get("requestId"), error: errorMessage(error) });
+      if (error instanceof AdminServiceError) {
+        return context.json({ error: { code: error.code, message: error.message } }, adminErrorStatus(error));
+      }
+      return context.json({ error: { code: "ADMIN_BAD_REQUEST", message: errorMessage(error) } }, 400);
+    }
+  });
+
+  app.get("/v1/admin/users", async (context) => {
+    try {
+      const email = parseEmail(context.req.query("email"));
+      const user = await dependencies.adminUsers.getUser(email);
+      logger.info("admin.user.read", { requestId: context.get("requestId"), targetUserId: user.id, targetEmail: user.email });
+      return context.json({ ok: true, user });
+    } catch (error) {
+      if (error instanceof AdminServiceError) {
+        return context.json({ error: { code: error.code, message: error.message } }, adminErrorStatus(error));
+      }
+      return context.json({ error: { code: "ADMIN_BAD_REQUEST", message: errorMessage(error) } }, 400);
+    }
+  });
+
+  app.post("/v1/admin/licenses", async (context) => {
+    try {
+      const request = parseCreateIdentityRequest(await readJsonBody(context, config, logger));
+      const created = await dependencies.adminUsers.createLicense(request.email, request.expiresAt);
+      logger.info("admin.license.created", { requestId: context.get("requestId"), targetUserId: created.user.id, targetEmail: created.user.email });
+      return context.json({ ok: true, ...created }, 201);
+    } catch (error) {
+      logger.error("admin.license.create.failed", { requestId: context.get("requestId"), error: errorMessage(error) });
+      if (error instanceof AdminServiceError) {
+        return context.json({ error: { code: error.code, message: error.message } }, adminErrorStatus(error));
+      }
+      return context.json({ error: { code: "ADMIN_BAD_REQUEST", message: errorMessage(error) } }, 400);
+    }
+  });
+
+  app.patch("/v1/admin/users/status", async (context) => {
+    try {
+      const request = parseUserStatusRequest(await readJsonBody(context, config, logger));
+      const user = await dependencies.adminUsers.updateUserStatus(request.email, request.status);
+      logger.warn("admin.user.status.changed", { requestId: context.get("requestId"), targetUserId: user.id, targetEmail: user.email, status: user.status });
+      return context.json({ ok: true, user });
+    } catch (error) {
+      if (error instanceof AdminServiceError) {
+        return context.json({ error: { code: error.code, message: error.message } }, adminErrorStatus(error));
+      }
+      return context.json({ error: { code: "ADMIN_BAD_REQUEST", message: errorMessage(error) } }, 400);
+    }
+  });
+
+  app.patch("/v1/admin/licenses/status", async (context) => {
+    try {
+      const request = parseLicenseStatusRequest(await readJsonBody(context, config, logger));
+      const user = await dependencies.adminUsers.updateLicenseStatus(
+        request.email, request.tokenHash, request.status, request.expiry,
+      );
+      logger.warn("admin.license.status.changed", { requestId: context.get("requestId"), targetUserId: user.id, targetEmail: user.email, status: request.status });
+      return context.json({ ok: true, user });
+    } catch (error) {
+      if (error instanceof AdminServiceError) {
+        return context.json({ error: { code: error.code, message: error.message } }, adminErrorStatus(error));
+      }
+      return context.json({ error: { code: "ADMIN_BAD_REQUEST", message: errorMessage(error) } }, 400);
+    }
+  });
+
+  app.delete("/v1/admin/google-connection", async (context) => {
+    try {
+      const email = parseEmail(context.req.query("email"));
+      await dependencies.adminUsers.disconnectGoogle(email);
+      logger.warn("admin.google.disconnected", { requestId: context.get("requestId"), targetEmail: email });
+      return context.json({ ok: true });
+    } catch (error) {
+      if (error instanceof AdminServiceError) {
+        return context.json({ error: { code: error.code, message: error.message } }, adminErrorStatus(error));
+      }
+      return context.json({ error: { code: "ADMIN_BAD_REQUEST", message: errorMessage(error) } }, 400);
+    }
   });
 
   app.post("/v1/auth/verify", async (context) => {
@@ -96,7 +226,7 @@ export const createApp = (config: AppConfig, dependencies: AppDependencies, logg
 
   app.post("/v1/sheets/verify", async (context) => {
     try {
-      const body = await context.req.json<unknown>();
+      const body = await readJsonBody(context, config, logger);
       if (typeof body !== "object" || body === null) throw new Error("body must be an object");
       const record = body as Record<string, unknown>;
       if (typeof record.sheetId !== "string" || !record.sheetId.trim()) throw new Error("sheetId is required");
@@ -113,7 +243,7 @@ export const createApp = (config: AppConfig, dependencies: AppDependencies, logg
 
   app.post("/v1/sheets/prepare", async (context) => {
     try {
-      const request = parsePrepareSheetRequest(await context.req.json<unknown>());
+      const request = parsePrepareSheetRequest(await readJsonBody(context, config, logger));
       const result = await dependencies.sheets.execute(context.get("principal").userId, (sheets) => sheets.prepare(request));
       logger.info("sheets.prepare.succeeded", { requestId: context.get("requestId"), userId: context.get("principal").userId, sheetId: request.sheetId, totalRows: result.rows.length });
       return context.json({ ok: true, rows: result.rows, totalRows: result.rows.length, locale: result.locale });
@@ -126,7 +256,7 @@ export const createApp = (config: AppConfig, dependencies: AppDependencies, logg
 
   app.post("/v1/results", async (context) => {
     try {
-      const request = parseWriteResultRequest(await context.req.json<unknown>());
+      const request = parseWriteResultRequest(await readJsonBody(context, config, logger));
       await dependencies.sheets.execute(context.get("principal").userId, (sheets) => sheets.writeResult(request));
       logger.info("results.write.succeeded", { requestId: context.get("requestId"), userId: context.get("principal").userId, provider: request.provider, rowIndex: request.rowIndex, status: request.result.status });
       return context.json({ ok: true, provider: request.provider, rowIndex: request.rowIndex });

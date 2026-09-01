@@ -7,6 +7,7 @@ export interface AppConfig {
   googleOAuthRedirectUri: string;
   googleOAuthSuccessRedirect: string;
   tokenEncryptionKey: string;
+  adminApiKeyHash: string;
   logLevel: "debug" | "info" | "warn" | "error";
   logRequestBodies: boolean;
 }
@@ -26,6 +27,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): AppConfig => {
     googleOAuthRedirectUri: required("GOOGLE_OAUTH_REDIRECT_URI", env.GOOGLE_OAUTH_REDIRECT_URI),
     googleOAuthSuccessRedirect: required("GOOGLE_OAUTH_SUCCESS_REDIRECT", env.GOOGLE_OAUTH_SUCCESS_REDIRECT),
     tokenEncryptionKey: required("TOKEN_ENCRYPTION_KEY", env.TOKEN_ENCRYPTION_KEY),
+    adminApiKeyHash: required("ADMIN_API_KEY_HASH", env.ADMIN_API_KEY_HASH).toLowerCase(),
     logLevel: (["debug", "info", "warn", "error"].includes(env.LOG_LEVEL || "info")
       ? env.LOG_LEVEL || "info" : "info") as AppConfig["logLevel"],
     logRequestBodies: env.LOG_REQUEST_BODIES === "true",
@@ -35,5 +37,6 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): AppConfig => {
   }
   if (!/^https:\/\//.test(config.googleOAuthRedirectUri)) throw new Error("GOOGLE_OAUTH_REDIRECT_URI must use HTTPS");
   if (!/^https:\/\//.test(config.googleOAuthSuccessRedirect)) throw new Error("GOOGLE_OAUTH_SUCCESS_REDIRECT must use HTTPS");
+  if (!/^[a-f0-9]{64}$/.test(config.adminApiKeyHash)) throw new Error("ADMIN_API_KEY_HASH must be a SHA-256 hex digest");
   return config;
 };
