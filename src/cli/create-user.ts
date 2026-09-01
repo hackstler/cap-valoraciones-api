@@ -19,8 +19,15 @@ const suppliedHash = (
     : argument("token-hash")
 )?.trim().toLowerCase();
 if (suppliedHash && !/^[a-f0-9]{64}$/.test(suppliedHash)) throw new Error("--token-hash must be a SHA-256 hex digest");
-const token = suppliedHash ? undefined : argument("token") || `cap_${randomBytes(32).toString("base64url")}`;
-const tokenHash = suppliedHash || createHash("sha256").update(token!).digest("hex");
+type LicenseCredential =
+  | { kind: "existing-hash"; tokenHash: string }
+  | { kind: "new-token"; token: string; tokenHash: string };
+const credential: LicenseCredential = suppliedHash
+  ? { kind: "existing-hash", tokenHash: suppliedHash }
+  : (() => {
+      const token = argument("token") || `cap_${randomBytes(32).toString("base64url")}`;
+      return { kind: "new-token", token, tokenHash: createHash("sha256").update(token).digest("hex") };
+    })();
 
 const config = loadConfig();
 const db = createDatabasePool(config.databaseUrl);
@@ -36,9 +43,9 @@ try {
   await db.query(`
     INSERT INTO licenses (user_id, token_hash) VALUES ($1, $2)
     ON CONFLICT (token_hash) DO UPDATE SET user_id = EXCLUDED.user_id, status = 'ACTIVE', updated_at = NOW()
-  `, [createdUser.id, tokenHash]);
-  console.log(JSON.stringify(token
-    ? { email, licenseToken: token }
+  `, [createdUser.id, credential.tokenHash]);
+  console.log(JSON.stringify(credential.kind === "new-token"
+    ? { email, licenseToken: credential.token }
     : { email, migratedTokenHash: true }, null, 2));
 } finally {
   await db.end();

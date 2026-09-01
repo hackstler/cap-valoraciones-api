@@ -100,8 +100,9 @@ export const createApp = (config: AppConfig, dependencies: AppDependencies, logg
       if (typeof body !== "object" || body === null) throw new Error("body must be an object");
       const record = body as Record<string, unknown>;
       if (typeof record.sheetId !== "string" || !record.sheetId.trim()) throw new Error("sheetId is required");
+      const sheetId = record.sheetId.trim();
       const options = parseSheetOptions(record.options);
-      const metadata = await dependencies.sheets.execute(context.get("principal").userId, (sheets) => sheets.verify(record.sheetId!.toString().trim(), options.tabName));
+      const metadata = await dependencies.sheets.execute(context.get("principal").userId, (sheets) => sheets.verify(sheetId, options.tabName));
       return context.json({ ok: true, sheet: metadata });
     } catch (error) {
       const authResponse = googleRequired(context, error); if (authResponse) return authResponse;
