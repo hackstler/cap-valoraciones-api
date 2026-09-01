@@ -9,8 +9,15 @@ const argument = (name: string): string | undefined => {
   return index >= 0 ? process.argv[index + 1] : undefined;
 };
 const email = argument("email")?.trim().toLowerCase();
-if (!email) throw new Error("Usage: npm run user:create -- --email user@example.com [--token existing-token]");
-const suppliedHash = argument("token-hash")?.trim().toLowerCase();
+if (!email) {
+  throw new Error("Usage: npm run user:create -- --email user@example.com [--token existing-token | --token-hash-env ENV_NAME]");
+}
+const tokenHashEnvironmentName = argument("token-hash-env");
+const suppliedHash = (
+  tokenHashEnvironmentName
+    ? process.env[tokenHashEnvironmentName]?.split(",")[0]
+    : argument("token-hash")
+)?.trim().toLowerCase();
 if (suppliedHash && !/^[a-f0-9]{64}$/.test(suppliedHash)) throw new Error("--token-hash must be a SHA-256 hex digest");
 const token = suppliedHash ? undefined : argument("token") || `cap_${randomBytes(32).toString("base64url")}`;
 const tokenHash = suppliedHash || createHash("sha256").update(token!).digest("hex");
