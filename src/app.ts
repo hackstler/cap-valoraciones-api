@@ -256,6 +256,10 @@ export const createApp = (config: AppConfig, dependencies: AppDependencies, logg
 
   app.post("/v1/results", async (context) => {
     try {
+      // TODO(data-integrity): Include refCatastral in WriteResultRequest and re-read the
+      // configured cadastral-reference cell immediately before writing. If the value at
+      // rowIndex no longer matches (for example after sorting/inserting rows), return
+      // HTTP 409 ROW_REFERENCE_MISMATCH and do not modify the spreadsheet.
       const request = parseWriteResultRequest(await readJsonBody(context, config, logger));
       await dependencies.sheets.execute(context.get("principal").userId, (sheets) => sheets.writeResult(request));
       logger.info("results.write.succeeded", { requestId: context.get("requestId"), userId: context.get("principal").userId, provider: request.provider, rowIndex: request.rowIndex, status: request.result.status });
