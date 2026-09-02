@@ -13,10 +13,11 @@ export class PostgresLicenseRepository implements LicenseRepository {
 
   async findByTokenHash(tokenHash: string): Promise<LicenseAccount | null> {
     const result = await this.db.query<{
-      user_id: string; license_id: string; email: string; user_status: LicenseAccount["userStatus"];
+      user_id: string; license_id: string; email: string; display_name: string | null;
+      user_status: LicenseAccount["userStatus"];
       license_status: LicenseAccount["licenseStatus"]; expires_at: Date | null;
     }>(`
-      SELECT u.id AS user_id, l.id AS license_id, u.email,
+      SELECT u.id AS user_id, l.id AS license_id, u.email, u.display_name,
              u.status AS user_status, l.status AS license_status, l.expires_at
       FROM licenses l
       JOIN users u ON u.id = l.user_id
@@ -28,6 +29,7 @@ export class PostgresLicenseRepository implements LicenseRepository {
       userId: row.user_id,
       licenseId: row.license_id,
       email: row.email,
+      displayName: row.display_name,
       userStatus: row.user_status,
       licenseStatus: row.license_status,
       expiresAt: row.expires_at,
@@ -102,10 +104,10 @@ export class PostgresAdminIdentityRepository implements AdminIdentityRepository 
 
   async listUsers(): Promise<AdminUser[]> {
     const users = await this.db.query<{
-      id: string; email: string; status: AccountStatus; created_at: Date; updated_at: Date;
+      id: string; email: string; display_name: string | null; status: AccountStatus; created_at: Date; updated_at: Date;
       google_email: string | null; google_updated_at: Date | null;
     }>(`
-      SELECT u.id, u.email, u.status, u.created_at, u.updated_at,
+      SELECT u.id, u.email, u.display_name, u.status, u.created_at, u.updated_at,
              gc.google_email, gc.updated_at AS google_updated_at
       FROM users u
       LEFT JOIN google_connections gc ON gc.user_id = u.id
@@ -140,6 +142,7 @@ export class PostgresAdminIdentityRepository implements AdminIdentityRepository 
     return users.rows.map((user): AdminUser => ({
       id: user.id,
       email: user.email,
+      displayName: user.display_name,
       status: user.status,
       createdAt: user.created_at,
       updatedAt: user.updated_at,
@@ -150,13 +153,18 @@ export class PostgresAdminIdentityRepository implements AdminIdentityRepository 
     }));
   }
 
-  async createUserWithLicense(email: string, tokenHash: string, expiresAt: Date | null): Promise<AdminUser> {
+  async createUserWithLicense(
+    email: string,
+    displayName: string | null,
+    tokenHash: string,
+    expiresAt: Date | null,
+  ): Promise<AdminUser> {
     const client = await this.db.connect();
     try {
       await client.query("BEGIN");
       const created = await client.query<{ id: string }>(
-        "INSERT INTO users (email) VALUES ($1) RETURNING id",
-        [email],
+        "INSERT INTO users (email, display_name) VALUES ($1, $2) RETURNING id",
+        [email, displayName],
       );
       const user = created.rows[0];
       if (!user) throw new Error("User creation did not return an id");
@@ -178,10 +186,10 @@ export class PostgresAdminIdentityRepository implements AdminIdentityRepository 
 
   async findUserByEmail(email: string): Promise<AdminUser | null> {
     const users = await this.db.query<{
-      id: string; email: string; status: AccountStatus; created_at: Date; updated_at: Date;
+      id: string; email: string; display_name: string | null; status: AccountStatus; created_at: Date; updated_at: Date;
       google_email: string | null; google_updated_at: Date | null;
     }>(`
-      SELECT u.id, u.email, u.status, u.created_at, u.updated_at,
+      SELECT u.id, u.email, u.display_name, u.status, u.created_at, u.updated_at,
              gc.google_email, gc.updated_at AS google_updated_at
       FROM users u
       LEFT JOIN google_connections gc ON gc.user_id = u.id
@@ -204,6 +212,7 @@ export class PostgresAdminIdentityRepository implements AdminIdentityRepository 
     return {
       id: row.id,
       email: row.email,
+      displayName: row.display_name,
       status: row.status,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -219,6 +228,16 @@ export class PostgresAdminIdentityRepository implements AdminIdentityRepository 
         createdAt: license.created_at,
       })),
     };
+  }
+
+  async updateUserDisplayName(email: string, displayName: string | null): Promise<AdminUser | null> {
+    const updated = await this.db.query<{ email: string }>(`
+      UPDATE users SET display_name = $2, updated_at = NOW()
+      WHERE LOWER(email) = LOWER($1)
+      RETURNING email
+    `, [email, displayName]);
+    const row = updated.rows[0];
+    return row ? this.findUserByEmail(row.email) : null;
   }
 
   async createLicense(userId: string, tokenHash: string, expiresAt: Date | null): Promise<void> {

@@ -15,6 +15,13 @@ tokens de licencia en claro, refresh tokens ni secretos OAuth.
 
 Para consultar un unico usuario se puede enviar `GET /v1/admin/users?email=cliente@example.com`.
 
+Los usuarios pueden tener un `displayName` opcional. Se admite al crear el usuario y puede
+actualizarse posteriormente mediante `PATCH /v1/admin/users/profile`:
+
+```json
+{ "email": "cliente@example.com", "displayName": "CAP Madrid" }
+```
+
 ## Verificar licencia y Google
 
 `POST /v1/auth/verify`
@@ -22,7 +29,7 @@ Para consultar un unico usuario se puede enviar `GET /v1/admin/users?email=clien
 ```json
 {
   "ok": true,
-  "user": { "email": "cliente@example.com" },
+  "user": { "email": "cliente@example.com", "displayName": "CAP Madrid" },
   "google": { "connected": false }
 }
 ```

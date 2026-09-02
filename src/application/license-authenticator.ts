@@ -31,6 +31,11 @@ export class LicenseAuthenticator {
       throw new LicenseAuthError("LICENSE_EXPIRED", "License has expired");
     }
     await this.licenses.markUsed(account.licenseId);
-    return { userId: account.userId, licenseId: account.licenseId, email: account.email };
+    return {
+      userId: account.userId,
+      licenseId: account.licenseId,
+      email: account.email,
+      displayName: account.displayName,
+    };
   }
 }

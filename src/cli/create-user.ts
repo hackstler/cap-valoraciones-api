@@ -9,6 +9,7 @@ const argument = (name: string): string | undefined => {
   return index >= 0 ? process.argv[index + 1] : undefined;
 };
 const email = argument("email")?.trim().toLowerCase();
+const displayName = argument("display-name")?.trim() || null;
 if (!email) {
   throw new Error("Usage: npm run user:create -- --email user@example.com [--token existing-token | --token-hash-env ENV_NAME]");
 }
@@ -34,10 +35,12 @@ const db = createDatabasePool(config.databaseUrl);
 try {
   await migrateDatabase(db);
   const user = await db.query<{ id: string }>(`
-    INSERT INTO users (email) VALUES ($1)
-    ON CONFLICT (email) DO UPDATE SET updated_at = NOW()
+    INSERT INTO users (email, display_name) VALUES ($1, $2)
+    ON CONFLICT (email) DO UPDATE SET
+      display_name = COALESCE(EXCLUDED.display_name, users.display_name),
+      updated_at = NOW()
     RETURNING id
-  `, [email]);
+  `, [email, displayName]);
   const createdUser = user.rows[0];
   if (!createdUser) throw new Error("User creation did not return an id");
   await db.query(`

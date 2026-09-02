@@ -6,10 +6,13 @@ export const migrateDatabase = async (db: DatabasePool): Promise<void> => {
     CREATE TABLE IF NOT EXISTS users (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       email TEXT NOT NULL UNIQUE,
+      display_name TEXT,
       status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'SUSPENDED', 'REVOKED')),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT;
 
     CREATE TABLE IF NOT EXISTS licenses (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

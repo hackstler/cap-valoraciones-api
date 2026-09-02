@@ -24,12 +24,12 @@ const newCredential = (): { token: string; hash: string } => {
 export class AdminUserService {
   constructor(private readonly identities: AdminIdentityRepository) {}
 
-  async createUser(email: string, expiresAt: Date | null): Promise<CreatedLicense> {
+  async createUser(email: string, expiresAt: Date | null, displayName: string | null): Promise<CreatedLicense> {
     if (await this.identities.findUserByEmail(email)) {
       throw new AdminServiceError("USER_ALREADY_EXISTS", "A user with this email already exists");
     }
     const credential = newCredential();
-    const user = await this.identities.createUserWithLicense(email, credential.hash, expiresAt);
+    const user = await this.identities.createUserWithLicense(email, displayName, credential.hash, expiresAt);
     return { user, licenseToken: credential.token };
   }
 
@@ -41,6 +41,12 @@ export class AdminUserService {
 
   async listUsers(): Promise<AdminUser[]> {
     return this.identities.listUsers();
+  }
+
+  async updateDisplayName(email: string, displayName: string | null): Promise<AdminUser> {
+    const user = await this.identities.updateUserDisplayName(email, displayName);
+    if (!user) throw new AdminServiceError("USER_NOT_FOUND", "User not found");
+    return user;
   }
 
   async createLicense(email: string, expiresAt: Date | null): Promise<CreatedLicense> {

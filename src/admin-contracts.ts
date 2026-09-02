@@ -31,12 +31,32 @@ const parseStatus = (value: unknown): AccountStatus => {
   return value;
 };
 
-export const parseCreateIdentityRequest = (value: unknown): { email: string; expiresAt: Date | null } => {
+const parseDisplayName = (value: unknown): string | null => {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string") throw new Error("displayName must be a string or null");
+  const displayName = value.trim();
+  if (!displayName) return null;
+  if (displayName.length > 120) throw new Error("displayName must have at most 120 characters");
+  return displayName;
+};
+
+export const parseCreateIdentityRequest = (value: unknown): {
+  email: string;
+  displayName: string | null;
+  expiresAt: Date | null;
+} => {
   const body = record(value);
   return {
     email: parseEmail(body.email),
+    displayName: parseDisplayName(body.displayName),
     expiresAt: body.expiresAt === undefined ? null : parseExpiryValue(body.expiresAt),
   };
+};
+
+export const parseUserProfileRequest = (value: unknown): { email: string; displayName: string | null } => {
+  const body = record(value);
+  if (!Object.hasOwn(body, "displayName")) throw new Error("displayName is required");
+  return { email: parseEmail(body.email), displayName: parseDisplayName(body.displayName) };
 };
 
 export const parseUserStatusRequest = (value: unknown): { email: string; status: AccountStatus } => {

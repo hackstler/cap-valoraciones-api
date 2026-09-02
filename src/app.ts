@@ -6,7 +6,13 @@ import { GoogleAuthorizationRequiredError, type UserSheetsExecutor } from "./app
 import type { GoogleOAuthService } from "./application/google-oauth-service.js";
 import { AdminAuthenticationError, type AdminKeyAuthenticator } from "./application/admin-key-authenticator.js";
 import { AdminServiceError, type AdminUserService } from "./application/admin-user-service.js";
-import { parseCreateIdentityRequest, parseEmail, parseLicenseStatusRequest, parseUserStatusRequest } from "./admin-contracts.js";
+import {
+  parseCreateIdentityRequest,
+  parseEmail,
+  parseLicenseStatusRequest,
+  parseUserProfileRequest,
+  parseUserStatusRequest,
+} from "./admin-contracts.js";
 import type { AuthenticatedUser } from "./domain/identity.js";
 import type { Logger } from "./observability/logger.js";
 
@@ -127,7 +133,7 @@ export const createApp = (config: AppConfig, dependencies: AppDependencies, logg
   app.post("/v1/admin/users", async (context) => {
     try {
       const request = parseCreateIdentityRequest(await readJsonBody(context, config, logger));
-      const created = await dependencies.adminUsers.createUser(request.email, request.expiresAt);
+      const created = await dependencies.adminUsers.createUser(request.email, request.expiresAt, request.displayName);
       logger.info("admin.user.created", { requestId: context.get("requestId"), targetUserId: created.user.id, targetEmail: created.user.email });
       return context.json({ ok: true, ...created }, 201);
     } catch (error) {
@@ -189,6 +195,24 @@ export const createApp = (config: AppConfig, dependencies: AppDependencies, logg
     }
   });
 
+  app.patch("/v1/admin/users/profile", async (context) => {
+    try {
+      const request = parseUserProfileRequest(await readJsonBody(context, config, logger));
+      const user = await dependencies.adminUsers.updateDisplayName(request.email, request.displayName);
+      logger.info("admin.user.profile.changed", {
+        requestId: context.get("requestId"),
+        targetUserId: user.id,
+        targetEmail: user.email,
+      });
+      return context.json({ ok: true, user });
+    } catch (error) {
+      if (error instanceof AdminServiceError) {
+        return context.json({ error: { code: error.code, message: error.message } }, adminErrorStatus(error));
+      }
+      return context.json({ error: { code: "ADMIN_BAD_REQUEST", message: errorMessage(error) } }, 400);
+    }
+  });
+
   app.patch("/v1/admin/licenses/status", async (context) => {
     try {
       const request = parseLicenseStatusRequest(await readJsonBody(context, config, logger));
@@ -222,7 +246,11 @@ export const createApp = (config: AppConfig, dependencies: AppDependencies, logg
   app.post("/v1/auth/verify", async (context) => {
     const principal = context.get("principal");
     const google = await dependencies.oauth.status(principal.userId);
-    return context.json({ ok: true, user: { email: principal.email }, google });
+    return context.json({
+      ok: true,
+      user: { email: principal.email, displayName: principal.displayName },
+      google,
+    });
   });
   app.post("/v1/google/oauth/start", async (context) => context.json({ ok: true, ...await dependencies.oauth.start(context.get("principal").userId) }));
   app.post("/v1/google/oauth/status", async (context) => context.json({ ok: true, google: await dependencies.oauth.status(context.get("principal").userId) }));

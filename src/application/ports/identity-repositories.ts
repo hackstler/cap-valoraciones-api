@@ -22,9 +22,10 @@ export type LicenseExpiryChange =
   | { kind: "set"; value: Date | null };
 
 export interface AdminIdentityRepository {
-  createUserWithLicense(email: string, tokenHash: string, expiresAt: Date | null): Promise<AdminUser>;
+  createUserWithLicense(email: string, displayName: string | null, tokenHash: string, expiresAt: Date | null): Promise<AdminUser>;
   listUsers(): Promise<AdminUser[]>;
   findUserByEmail(email: string): Promise<AdminUser | null>;
+  updateUserDisplayName(email: string, displayName: string | null): Promise<AdminUser | null>;
   createLicense(userId: string, tokenHash: string, expiresAt: Date | null): Promise<void>;
   updateUserStatus(email: string, status: AccountStatus): Promise<AdminUser | null>;
   updateLicenseStatus(
