@@ -100,6 +100,56 @@ export class PostgresOAuthStateRepository implements OAuthStateRepository {
 export class PostgresAdminIdentityRepository implements AdminIdentityRepository {
   constructor(private readonly db: DatabasePool) {}
 
+  async listUsers(): Promise<AdminUser[]> {
+    const users = await this.db.query<{
+      id: string; email: string; status: AccountStatus; created_at: Date; updated_at: Date;
+      google_email: string | null; google_updated_at: Date | null;
+    }>(`
+      SELECT u.id, u.email, u.status, u.created_at, u.updated_at,
+             gc.google_email, gc.updated_at AS google_updated_at
+      FROM users u
+      LEFT JOIN google_connections gc ON gc.user_id = u.id
+      ORDER BY u.created_at ASC
+    `);
+    if (users.rows.length === 0) return [];
+
+    const licenses = await this.db.query<{
+      id: string; user_id: string; token_hash: string; status: AccountStatus; expires_at: Date | null;
+      last_used_at: Date | null; created_at: Date;
+    }>(`
+      SELECT id, user_id, token_hash, status, expires_at, last_used_at, created_at
+      FROM licenses
+      WHERE user_id = ANY($1::uuid[])
+      ORDER BY created_at DESC
+    `, [users.rows.map(({ id }) => id)]);
+
+    const licensesByUser = new Map<string, AdminLicense[]>();
+    for (const license of licenses.rows) {
+      const userLicenses = licensesByUser.get(license.user_id) || [];
+      userLicenses.push({
+        id: license.id,
+        tokenHash: license.token_hash,
+        status: license.status,
+        expiresAt: license.expires_at,
+        lastUsedAt: license.last_used_at,
+        createdAt: license.created_at,
+      });
+      licensesByUser.set(license.user_id, userLicenses);
+    }
+
+    return users.rows.map((user): AdminUser => ({
+      id: user.id,
+      email: user.email,
+      status: user.status,
+      createdAt: user.created_at,
+      updatedAt: user.updated_at,
+      googleConnection: user.google_email && user.google_updated_at
+        ? { googleEmail: user.google_email, updatedAt: user.google_updated_at }
+        : null,
+      licenses: licensesByUser.get(user.id) || [],
+    }));
+  }
+
   async createUserWithLicense(email: string, tokenHash: string, expiresAt: Date | null): Promise<AdminUser> {
     const client = await this.db.connect();
     try {

@@ -141,10 +141,17 @@ export const createApp = (config: AppConfig, dependencies: AppDependencies, logg
 
   app.get("/v1/admin/users", async (context) => {
     try {
-      const email = parseEmail(context.req.query("email"));
-      const user = await dependencies.adminUsers.getUser(email);
-      logger.info("admin.user.read", { requestId: context.get("requestId"), targetUserId: user.id, targetEmail: user.email });
-      return context.json({ ok: true, user });
+      const emailQuery = context.req.query("email");
+      if (emailQuery !== undefined) {
+        const email = parseEmail(emailQuery);
+        const user = await dependencies.adminUsers.getUser(email);
+        logger.info("admin.user.read", { requestId: context.get("requestId"), targetUserId: user.id, targetEmail: user.email });
+        return context.json({ ok: true, user });
+      }
+
+      const users = await dependencies.adminUsers.listUsers();
+      logger.info("admin.users.listed", { requestId: context.get("requestId"), userCount: users.length });
+      return context.json({ ok: true, users, count: users.length });
     } catch (error) {
       if (error instanceof AdminServiceError) {
         return context.json({ error: { code: error.code, message: error.message } }, adminErrorStatus(error));

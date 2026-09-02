@@ -3,6 +3,18 @@
 Todas las operaciones salvo `/health` y el callback OAuth requieren una licencia en
 `Authorization: Bearer <license>`.
 
+Las operaciones bajo `/v1/admin/*` son la excepcion: requieren `X-Admin-Key` y nunca aceptan
+una licencia de cliente como credencial administrativa.
+
+## Listar usuarios administrativamente
+
+`GET /v1/admin/users`
+
+Devuelve todos los usuarios, sus conexiones Google y sus licencias. Por seguridad no devuelve
+tokens de licencia en claro, refresh tokens ni secretos OAuth.
+
+Para consultar un unico usuario se puede enviar `GET /v1/admin/users?email=cliente@example.com`.
+
 ## Verificar licencia y Google
 
 `POST /v1/auth/verify`

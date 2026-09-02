@@ -39,6 +39,10 @@ export class AdminUserService {
     return user;
   }
 
+  async listUsers(): Promise<AdminUser[]> {
+    return this.identities.listUsers();
+  }
+
   async createLicense(email: string, expiresAt: Date | null): Promise<CreatedLicense> {
     const existing = await this.getUser(email);
     const credential = newCredential();

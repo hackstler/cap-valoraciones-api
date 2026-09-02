@@ -23,6 +23,7 @@ export type LicenseExpiryChange =
 
 export interface AdminIdentityRepository {
   createUserWithLicense(email: string, tokenHash: string, expiresAt: Date | null): Promise<AdminUser>;
+  listUsers(): Promise<AdminUser[]>;
   findUserByEmail(email: string): Promise<AdminUser | null>;
   createLicense(userId: string, tokenHash: string, expiresAt: Date | null): Promise<void>;
   updateUserStatus(email: string, status: AccountStatus): Promise<AdminUser | null>;
